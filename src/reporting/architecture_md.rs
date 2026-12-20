@@ -68,13 +68,13 @@ pub fn generate_architecture_markdown(
     md.push_str("## 2. Verification & Epistemological Breakdown\n\n");
     md.push_str("### Verified Static Facts (Deterministic AST & Manifests)\n");
     for fact in &report.confidence_breakdown.detected_facts {
-        md.push_str(&format!("- ✅ {}\n", fact));
+        md.push_str(&format!("- ✔ {}\n", fact));
     }
     md.push('\n');
 
     md.push_str("### Inferred Relationships & Heuristics\n");
     for inf in &report.confidence_breakdown.inferred_relationships {
-        md.push_str(&format!("- 🔍 {}\n", inf));
+        md.push_str(&format!("- ~ {}\n", inf));
     }
     md.push('\n');
 
@@ -90,7 +90,7 @@ pub fn generate_architecture_markdown(
         md.push_str("_All relative internal imports resolved successfully._\n\n");
     } else {
         for unres in &report.confidence_breakdown.unresolved_references_sample {
-            md.push_str(&format!("- ⚠️ `{}`\n", unres));
+            md.push_str(&format!("- ⟁ `{}`\n", unres));
         }
         md.push('\n');
     }

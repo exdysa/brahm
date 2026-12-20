@@ -4,18 +4,18 @@
 //! and asserts strict read-only security guarantees.
 
 use brahm::analysis::run_repository_analysis;
-use brahm::cli::OutputFormat;
 use brahm::config::BrahmConfig;
 use brahm::detection::is_sensitive_credential_file;
 use brahm::models::{ConfidenceLevel, FileClassification, FileType};
 use brahm::reporting::dispatch_reports;
+use brahm::reporting::OutputFormat;
 use std::fs;
 use std::path::Path;
 use tempfile::tempdir;
 
 #[test]
 fn test_01_fixture_a_react_project() {
-    let fixture_path = Path::new("fixtures/fixture_a_react");
+    let fixture_path = Path::new("tests/fixtures/fixture_a_react");
     let config = BrahmConfig::default();
     let report =
         run_repository_analysis(fixture_path, config).expect("Fixture A analysis must succeed");
@@ -39,7 +39,7 @@ fn test_01_fixture_a_react_project() {
 
 #[test]
 fn test_02_fixture_b_fullstack_project() {
-    let fixture_path = Path::new("fixtures/fixture_b_fullstack");
+    let fixture_path = Path::new("tests/fixtures/fixture_b_fullstack");
     let config = BrahmConfig::default();
     let report =
         run_repository_analysis(fixture_path, config).expect("Fixture B analysis must succeed");
@@ -71,13 +71,13 @@ fn test_02_fixture_b_fullstack_project() {
         .iter()
         .find(|f| f.filename == ".env")
         .expect("fixture_b_fullstack/.env must be present in report.files; check that the file is committed (not gitignored) so CI can find it");
-    assert_eq!(env_entry.hash_blake3, None);
+    assert_eq!(env_entry.content_hash, None);
     assert!(is_sensitive_credential_file(&env_entry.filename));
 }
 
 #[test]
 fn test_03_fixture_c_multilingual_project() {
-    let fixture_path = Path::new("fixtures/fixture_c_multilingual");
+    let fixture_path = Path::new("tests/fixtures/fixture_c_multilingual");
     let config = BrahmConfig::default();
     let report =
         run_repository_analysis(fixture_path, config).expect("Fixture C analysis must succeed");

@@ -1,31 +1,64 @@
-//! Configuration models and loader for BRAHM.
+//! BRAHM scanner configuration — the `[scanner]` section of `fila.toml`.
 //!
-//! Handles `brahm.toml` loading, validation, and serialization.
+//! The project-wide `fila.toml` schema (`FilaConfig`, adding `[index]` and
+//! `[search]` sections) lives in `fila-cli::config`; the types here are
+//! brahm's own inputs, consumed directly by the scanner pipeline.
 
-use crate::deception::decoy::DecoyGenerationProfile;
-use crate::deception::policy::DeceptionPolicyProfile;
 use crate::errors::{BrahmError, Result};
-use crate::integration::ProtectionProfile;
-use crate::monitoring::ScoringWeights;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use tracing::{info, warn};
 
-/// Root configuration for BRAHM.
+/// Generates a default `fila.toml` configuration at `target`.
+///
+/// `target` may be a directory (config is written as `fila.toml` inside it,
+/// creating the directory if needed) or a path to a `.toml` file. Fails if the
+/// file already exists unless `force` is set. Returns the written file path.
+///
+/// Kept as brahm's scanner-only scaffolding; the project-wide equivalent is
+/// `fila_cli::config::init_default`, which writes all sections.
+pub fn init_default(target: &Path, force: bool) -> Result<PathBuf> {
+    let target_file: PathBuf = if target.is_dir() {
+        target.join("fila.toml")
+    } else if target.extension().is_some_and(|ext| ext == "toml") {
+        target.to_path_buf()
+    } else {
+        if !target.exists() {
+            fs::create_dir_all(target)?;
+        }
+        target.join("fila.toml")
+    };
+
+    if target_file.exists() && !force {
+        warn!(
+            "Configuration file already exists at '{}'. Pass force = true to overwrite.",
+            target_file.display()
+        );
+        return Err(BrahmError::Config(format!(
+            "Configuration file '{}' already exists. Aborting to prevent accidental data loss. Use force to overwrite.",
+            target_file.display()
+        )));
+    }
+
+    let default_config = BrahmConfig::default();
+    default_config.save_to_path(&target_file)?;
+
+    info!(
+        "Successfully initialized BRAHM configuration at '{}'.",
+        target_file.display()
+    );
+    Ok(target_file)
+}
+
+/// BRAHM scanner configuration: the `[scanner]` section of `fila.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct BrahmConfig {
     #[serde(default = "default_config_schema_version")]
     pub schema_version: String,
     #[serde(default)]
     pub scanner: ScannerConfig,
-    #[serde(default)]
-    pub decoy: DecoyConfig,
-    #[serde(default)]
-    pub deception: DeceptionConfig,
-    #[serde(default)]
-    pub integration: IntegrationConfig,
-    #[serde(default)]
-    pub monitoring: MonitoringConfig,
 }
 
 impl Default for BrahmConfig {
@@ -33,142 +66,17 @@ impl Default for BrahmConfig {
         Self {
             schema_version: default_config_schema_version(),
             scanner: ScannerConfig::default(),
-            decoy: DecoyConfig::default(),
-            deception: DeceptionConfig::default(),
-            integration: IntegrationConfig::default(),
-            monitoring: MonitoringConfig::default(),
-        }
-    }
-}
-
-/// Stage 06 Monitoring & Intelligence configuration.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct MonitoringConfig {
-    #[serde(default = "default_monitoring_db_path")]
-    pub db_path: String,
-    #[serde(default = "default_api_bind_addr")]
-    pub api_bind_addr: String,
-    #[serde(default)]
-    pub enable_api: bool,
-    #[serde(default)]
-    pub allow_remote_api: bool,
-    #[serde(default = "default_api_rate_limit")]
-    pub rate_limit_per_minute: usize,
-    #[serde(default)]
-    pub scoring_weights: ScoringWeights,
-}
-
-fn default_monitoring_db_path() -> String {
-    ".brahm_state/brahm_monitoring.db".to_string()
-}
-
-fn default_api_bind_addr() -> String {
-    "127.0.0.1:8787".to_string()
-}
-
-fn default_api_rate_limit() -> usize {
-    120
-}
-
-impl Default for MonitoringConfig {
-    fn default() -> Self {
-        Self {
-            db_path: default_monitoring_db_path(),
-            api_bind_addr: default_api_bind_addr(),
-            enable_api: false,
-            allow_remote_api: false,
-            rate_limit_per_minute: default_api_rate_limit(),
-            scoring_weights: ScoringWeights::default(),
-        }
-    }
-}
-
-/// Stage 05 Agent Integration & Protection configuration.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct IntegrationConfig {
-    #[serde(default)]
-    pub protection_profile: ProtectionProfile,
-    #[serde(default = "default_authorized_agent")]
-    pub authorized_agent: String,
-}
-
-fn default_authorized_agent() -> String {
-    "brahm-local-test-agent".to_string()
-}
-
-impl Default for IntegrationConfig {
-    fn default() -> Self {
-        Self {
-            protection_profile: ProtectionProfile::AnalysisOnly,
-            authorized_agent: default_authorized_agent(),
-        }
-    }
-}
-
-/// Stage 04 Repository Deception Engine configuration.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct DeceptionConfig {
-    #[serde(default)]
-    pub default_policy_profile: DeceptionPolicyProfile,
-    #[serde(default = "default_deception_workspace_root")]
-    pub workspace_root: String,
-    #[serde(default = "default_session_ttl_seconds")]
-    pub session_ttl_seconds: i64,
-}
-
-fn default_deception_workspace_root() -> String {
-    ".brahm_sessions".to_string()
-}
-
-fn default_session_ttl_seconds() -> i64 {
-    3600
-}
-
-impl Default for DeceptionConfig {
-    fn default() -> Self {
-        Self {
-            default_policy_profile: DeceptionPolicyProfile::Standard,
-            workspace_root: default_deception_workspace_root(),
-            session_ttl_seconds: default_session_ttl_seconds(),
         }
     }
 }
 
 fn default_config_schema_version() -> String {
-    "2.0".to_string()
-}
-
-/// Stage 03 Decoy Generation configuration.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct DecoyConfig {
-    #[serde(default)]
-    pub profile: DecoyGenerationProfile,
-    #[serde(default = "default_decoy_staging_dir")]
-    pub staging_dir: String,
-    #[serde(default = "default_exclude_from_production")]
-    pub exclude_from_production_builds: bool,
-}
-
-fn default_decoy_staging_dir() -> String {
-    ".brahm/decoys".to_string()
-}
-
-fn default_exclude_from_production() -> bool {
-    true
-}
-
-impl Default for DecoyConfig {
-    fn default() -> Self {
-        Self {
-            profile: DecoyGenerationProfile::Standard,
-            staging_dir: default_decoy_staging_dir(),
-            exclude_from_production_builds: default_exclude_from_production(),
-        }
-    }
+    "3.0".to_string()
 }
 
 /// Scanner subsystem configuration.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ScannerConfig {
     /// Whether to follow directory symlinks (default: false for security).
     #[serde(default = "default_follow_symlinks")]
@@ -212,6 +120,7 @@ impl Default for ScannerConfig {
 
 /// Exclusion rules for scanning.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ExclusionConfig {
     /// Directory names or patterns to skip.
     #[serde(default = "default_excluded_directories")]
@@ -279,17 +188,46 @@ impl BrahmConfig {
         Ok(config)
     }
 
-    /// Locates `brahm.toml` in the repository or current directory, or returns default.
+    /// Loads a scanner-only `fila.toml` (no `schema_version`, no `[index]`/
+    /// `[search]` sections): a legacy `BrahmConfig`-shaped file. Unknown keys
+    /// are rejected at every level.
+    pub fn load_scanner_only<P: AsRef<Path>>(path: P) -> Result<Self> {
+        let path = path.as_ref();
+        let content = fs::read_to_string(path)?;
+        if content.lines().any(|line| {
+            let line = line.trim_start();
+            !line.starts_with('#') && line.starts_with("schema_version")
+        }) {
+            return Err(BrahmError::Config(format!(
+                "'{}' carries schema_version but is not a full fila.toml",
+                path.display()
+            )));
+        }
+        let scanner: ScannerConfig = toml::from_str(&content).map_err(|e| {
+            BrahmError::TomlDeserializationMessage(format!(
+                "invalid scanner-only config '{}': {e}",
+                path.display()
+            ))
+        })?;
+        let config = Self {
+            scanner,
+            ..Self::default()
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Locates `fila.toml` in the repository or current directory, or returns default.
     pub fn find_or_default<P: AsRef<Path>>(repo_path: P) -> (Self, Option<PathBuf>) {
         let repo = repo_path.as_ref();
-        let repo_config = repo.join("brahm.toml");
+        let repo_config = repo.join("fila.toml");
         if repo_config.is_file() {
             if let Ok(cfg) = Self::load_from_path(&repo_config) {
                 return (cfg, Some(repo_config));
             }
         }
 
-        let cwd_config = PathBuf::from("brahm.toml");
+        let cwd_config = PathBuf::from("fila.toml");
         if cwd_config.is_file() {
             if let Ok(cfg) = Self::load_from_path(&cwd_config) {
                 return (cfg, Some(cwd_config));
@@ -319,7 +257,7 @@ impl BrahmConfig {
             let filename = p
                 .file_name()
                 .and_then(|n| n.to_str())
-                .unwrap_or("brahm.toml");
+                .unwrap_or("fila.toml");
             bak.set_file_name(format!("{}.bak", filename));
             fs::copy(p, &bak)?;
             Some(bak)
@@ -332,12 +270,20 @@ impl BrahmConfig {
 
     /// Validates configuration values.
     pub fn validate(&self) -> Result<()> {
-        if self.scanner.max_file_size_mb == 0 {
+        self.scanner.validate()?;
+        Ok(())
+    }
+}
+
+impl ScannerConfig {
+    /// Validates scanner values.
+    pub fn validate(&self) -> Result<()> {
+        if self.max_file_size_mb == 0 {
             return Err(BrahmError::Config(
                 "max_file_size_mb must be greater than 0".to_string(),
             ));
         }
-        if self.scanner.max_file_size_mb > 10_000 {
+        if self.max_file_size_mb > 10_000 {
             return Err(BrahmError::Config(
                 "max_file_size_mb cannot exceed 10,000 MB (10 GB)".to_string(),
             ));
@@ -349,6 +295,30 @@ impl BrahmConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn test_init_default_creates_file() {
+        let dir = tempdir().unwrap();
+        let created = init_default(dir.path(), false).expect("Init should succeed");
+        assert!(created.is_file());
+        assert!(created.ends_with("fila.toml"));
+
+        // Second init without force must fail safely
+        assert!(init_default(dir.path(), false).is_err());
+
+        // Second init with force must succeed
+        assert!(init_default(dir.path(), true).is_ok());
+    }
+
+    #[test]
+    fn test_init_default_toml_target() {
+        let dir = tempdir().unwrap();
+        let target = dir.path().join("custom.toml");
+        let created = init_default(&target, false).expect("Init should succeed");
+        assert_eq!(created, target);
+        assert!(target.is_file());
+    }
 
     #[test]
     fn test_default_config_validity() {
@@ -377,5 +347,45 @@ mod tests {
         let mut config = BrahmConfig::default();
         config.scanner.max_file_size_mb = 0;
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn test_deny_unknown_fields() {
+        assert!(toml::from_str::<BrahmConfig>("bogus = 1\n").is_err());
+        assert!(toml::from_str::<BrahmConfig>("[scanner]\nbogus = 1\n").is_err());
+        assert!(
+            toml::from_str::<BrahmConfig>("[scanner.exclusions]\nbogus = 1\n").is_err(),
+            "unknown keys must be rejected at every nesting level"
+        );
+    }
+
+    #[test]
+    fn test_load_scanner_only() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("scanner.toml");
+        fs::write(&path, "max_file_size_mb = 42\n").unwrap();
+        let config = BrahmConfig::load_scanner_only(&path).expect("scanner-only file must load");
+        assert_eq!(config.scanner.max_file_size_mb, 42);
+        assert_eq!(config.schema_version, default_config_schema_version());
+    }
+
+    #[test]
+    fn test_load_scanner_only_rejects_full_schema() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("full.toml");
+        fs::write(
+            &path,
+            "[scanner]\nmax_file_size_mb = 42\n\n[index]\nenrich = true\n",
+        )
+        .unwrap();
+        assert!(BrahmConfig::load_scanner_only(&path).is_err());
+    }
+
+    #[test]
+    fn test_load_scanner_only_rejects_unknown_keys() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("typo.toml");
+        fs::write(&path, "max_file_sizee_mb = 42\n").unwrap();
+        assert!(BrahmConfig::load_scanner_only(&path).is_err());
     }
 }
